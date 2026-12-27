@@ -1,0 +1,24 @@
+name: Fehler melden
+description: Etwas funktioniert nicht wie beschrieben.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Schreib deinen Zugangscode nie in diese Meldung. Die Diagnosedatei der Erweiterung enthält nur Anzahlen und darf hierher.
+  - type: input
+    id: version
+    attributes:
+      label: Version der Erweiterung und von Home Assistant
+    validations:
+      required: true
+  - type: textarea
+    id: ablauf
+    attributes:
+      label: Was hast du gemacht, was ist passiert, was hast du erwartet?
+    validations:
+      required: true
+  - type: textarea
+    id: protokoll
+    attributes:
+      label: Meldungen aus dem Protokoll
+      render: text
