@@ -1,0 +1,21 @@
+{
+  "domain": "haus_macht_mit",
+  "name": "Das Haus macht mit",
+  "codeowners": [
+    "@dashausmachtmit"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "automation",
+    "script",
+    "websocket_api",
+    "file_upload"
+  ],
+  "documentation": "https://github.com/dashausmachtmit/das-haus-macht-mit",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/dashausmachtmit/das-haus-macht-mit/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "1.0.0"
+}
