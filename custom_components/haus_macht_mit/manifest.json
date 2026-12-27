@@ -1,6 +1,9 @@
 {
   "domain": "haus_macht_mit",
   "name": "Das Haus macht mit",
+  "categories": [
+    "productivity_information"
+  ],
   "codeowners": [
     "@dashausmachtmit"
   ],
