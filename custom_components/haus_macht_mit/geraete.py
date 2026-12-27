@@ -162,11 +162,15 @@ def geraeteliste(
         )
 
         geraet = _text(device.name_by_user or device.name) if device else ""
-        modell = _text(device.model) if device else ""
-
-        area_id = (entry.area_id if entry else None) or (
-            device.area_id if device else None
+        # A child device has no model of its own and inherits its parent's room.
+        quelle = (
+            devices.async_get(device.parent_device_id)
+            if isinstance(device, dr.ChildDeviceEntry)
+            else device
         )
+        modell = _text(quelle.model) if quelle else ""
+
+        area_id = er.async_get_effective_area_id(hass, entry) if entry else None
         area = areas.async_get_area(area_id) if area_id else None
         raum = ""
 
