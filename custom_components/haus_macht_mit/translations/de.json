@@ -1,0 +1,157 @@
+{
+  "title": "Das Haus macht mit",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Deinen Plan einlesen",
+        "description": "Wie möchtest du deinen Plan einlesen?",
+        "menu_options": {
+          "code": "Zugangscode eingeben",
+          "file": "Plan-Datei einlesen",
+          "inventory": "Nur Geräteliste senden"
+        }
+      },
+      "reconfigure": {
+        "title": "Deinen Plan verwalten",
+        "menu_options": {
+          "refresh": "Plan neu abholen",
+          "assign": "Geräte neu zuordnen",
+          "inventory": "Geräteliste senden",
+          "remove": "Angelegtes entfernen"
+        }
+      },
+      "code": {
+        "title": "Zugangscode eingeben",
+        "description": "Gib den Code von der Webseite ein. Dein Plan wird bei dir zu Hause entschlüsselt.",
+        "data": {
+          "code": "Zugangscode"
+        }
+      },
+      "file": {
+        "title": "Plan-Datei einlesen",
+        "description": "Wähle deine unverschlüsselte JSON-Datei. Sie darf höchstens 5 MB groß sein.",
+        "data": {
+          "file": "Plan-Datei"
+        }
+      },
+      "projects": {
+        "title": "Projekte auswählen",
+        "description": "Dein Plan heißt {name}. Wähle die Projekte, die du einrichten möchtest.",
+        "data": {
+          "projects": "Projekte"
+        }
+      },
+      "devices": {
+        "title": "Geräte zuordnen",
+        "description": "**{project}**\n\n{instance}\n\nDu kannst Felder leer lassen. Was diese Geräte braucht, bleibt offen.\n\n{hints}"
+      },
+      "summary": {
+        "title": "Änderungen prüfen",
+        "description": "{summary}\n\nNeue Automationen bleiben ausgeschaltet. Prüfe ihre Aktionen vor dem Einschalten. Lies nur Pläne ein, denen du vertraust. Was du selbst geändert hast, bleibt erhalten.",
+        "data": {
+          "backup": "Ich habe ein Backup"
+        },
+        "data_description": {
+          "backup": "Erstelle vorher ein aktuelles Backup von Home Assistant."
+        }
+      },
+      "inventory": {
+        "title": "Geräteliste senden",
+        "description": "Danach bietet dir der Planer deine eigenen Geräte zur Auswahl an. Gesendet werden Namen, Kennungen, Räume und Modelle, nie Zustände oder Messwerte. In Namen können auch Namen von Personen stehen, wähl deshalb nur aus, was du brauchst. Die Liste wird hier verschlüsselt, lesen lässt sie sich nur mit deinem Code. Nach dem Übernehmen wird sie gelöscht, spätestens nach sieben Tagen.",
+        "data": {
+          "code": "Zugangscode",
+          "areas": "Was möchtest du senden?"
+        },
+        "data_description": {
+          "code": "Der Code aus dem Planer. Gib ihn an niemanden weiter."
+        }
+      }
+    },
+    "error": {
+      "invalid_code": "Prüfe deinen Zugangscode.",
+      "unknown_code": "Dieser Zugangscode ist unbekannt.",
+      "no_plan": "Für diesen Code ist noch kein Plan hinterlegt.",
+      "rate_limit": "Zu viele Versuche. Versuche es später erneut.",
+      "connect": "Die Webseite ist nicht erreichbar.",
+      "too_large": "Der Plan ist größer als 5 MB.",
+      "decrypt": "Dein Plan konnte nicht entschlüsselt werden.",
+      "invalid_plan": "Dein Plan ist ungültig oder wird nicht unterstützt.",
+      "select_projects": "Wähle mindestens ein Projekt.",
+      "invalid_device": "Wähle ein gültiges Gerät oder eine gültige Benachrichtigung.",
+      "backup": "Bestätige, dass du ein Backup hast.",
+      "automation_include": "Binde automations.yaml in configuration.yaml mit automation: !include automations.yaml ein.",
+      "script_include": "Binde scripts.yaml in configuration.yaml mit script: !include scripts.yaml ein.",
+      "include": "Die Hauptkonfiguration konnte nicht geprüft werden.",
+      "files": "Die YAML-Dateien lassen sich nicht sicher bearbeiten. Prüfe Aufbau und Schreibrechte.",
+      "concurrent": "Eine Konfigurationsdatei wurde gleichzeitig geändert. Prüfe deine Dateien.",
+      "admin": "Es wurde kein aktiver Administrator gefunden.",
+      "helper_missing": "Eine benötigte Helfer-Integration fehlt. Aktiviere sie zuerst.",
+      "helper": "Home Assistant hat eine Änderung an einem Helfer abgelehnt.",
+      "helper_timeout": "Der Helfer hat nicht rechtzeitig geantwortet. Prüfe deine Helfer.",
+      "yaml": "Eine YAML-Vorlage ist ungültig oder nutzt nicht unterstützte Funktionen.",
+      "validation": "Home Assistant hat eine Automation oder ein Skript abgelehnt.",
+      "not_off": "Der ausgeschaltete Zustand einer neuen Automation konnte nicht bestätigt werden.",
+      "install": "Das Anlegen ist fehlgeschlagen. Die Änderungen wurden zurückgenommen.",
+      "rollback": "Einige Änderungen konnten nicht zurückgenommen werden. Prüfe deine Dateien und Helfer.",
+      "select_areas": "Wähl mindestens eine Art von Geräten aus.",
+      "list_too_large": "Die Geräteliste ist zu groß. Wähl weniger Arten aus."
+    },
+    "abort": {
+      "single_instance_allowed": "Du hast die Erweiterung bereits eingerichtet.",
+      "reconfigure_successful": "Deine Änderungen wurden gespeichert.",
+      "unknown_code": "Dieser Zugangscode ist unbekannt.",
+      "no_plan": "Es ist noch kein Plan hinterlegt.",
+      "rate_limit": "Zu viele Versuche. Versuche es später erneut.",
+      "connect": "Die Webseite ist nicht erreichbar.",
+      "too_large": "Der Plan ist größer als 5 MB.",
+      "decrypt": "Dein Plan konnte nicht entschlüsselt werden.",
+      "invalid_plan": "Dein Plan ist ungültig oder wird nicht unterstützt.",
+      "automation_include": "Binde automations.yaml in configuration.yaml mit automation: !include automations.yaml ein.",
+      "script_include": "Binde scripts.yaml in configuration.yaml mit script: !include scripts.yaml ein.",
+      "include": "Die Hauptkonfiguration konnte nicht geprüft werden.",
+      "files": "Die YAML-Dateien lassen sich nicht sicher bearbeiten.",
+      "admin": "Es wurde kein aktiver Administrator gefunden.",
+      "helper_missing": "Eine benötigte Helfer-Integration fehlt.",
+      "helper": "Home Assistant hat eine Änderung an einem Helfer abgelehnt.",
+      "helper_timeout": "Der Helfer hat nicht rechtzeitig geantwortet.",
+      "yaml": "Eine YAML-Vorlage ist ungültig oder wird nicht unterstützt.",
+      "validation": "Home Assistant hat eine Automation oder ein Skript abgelehnt.",
+      "install": "Dein Plan konnte nicht vorbereitet werden.",
+      "no_devices": "Es wurden keine passenden Geräte gefunden.",
+      "inventory_sent": "{devices} Geräte in {rooms} Räumen liegen bereit. Öffne jetzt den Planer auf der Webseite, geh zu „Geräte“ und wähl „Geräte abholen“."
+    }
+  },
+  "selector": {
+    "areas": {
+      "options": {
+        "licht": "Lampen",
+        "schalter": "Schalter und Steckdosen",
+        "rollladen": "Rollläden",
+        "heizung": "Thermostate",
+        "melder": "Bewegungsmelder, Türkontakte und andere Melder",
+        "taster": "Taster",
+        "messwerte": "Messwerte für Strom, Klima und Batterien",
+        "szenen": "Szenen",
+        "personen": "Personen, nur die Namen",
+        "kalender": "Kalender und Wetter",
+        "werte": "Einstellbare Werte",
+        "weitere": "Lautsprecher, Ventile, Schlösser, Lüfter, Saugroboter und Helfer",
+        "handys": "Handys für Nachrichten"
+      }
+    },
+    "report": {
+      "options": {
+        "neu": "Neue Helfer und Skripte",
+        "aus": "Neue Automationen, ausgeschaltet",
+        "aktualisiert": "Aktualisierungen",
+        "vorhanden": "Bereits vorhanden",
+        "offen": "Noch offene Zuordnungen",
+        "hand": "Von Hand anlegen",
+        "zeitplan": "Leere Zeitpläne. Trage deine Zeiten ein",
+        "geaendert": "Geändert oder belegt. Bleibt erhalten",
+        "entfernt": "Zur Entfernung ausgewählt oder entfernt",
+        "empty": "Es sind keine Änderungen nötig."
+      }
+    }
+  }
+}
