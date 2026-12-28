@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import math
+from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from homeassistant.auth.models import User
@@ -51,11 +52,18 @@ def _zahl(wert: Any) -> bool:
     )
 
 
+# Nozzle, print bed and chamber light say nothing about the room.
+DRUCKER = frozenset({"bambu_lab", "moonraker", "octoprint", "prusalink"})
+
+
 def _art(
     eintrag: er.RegistryEntry,
     zustand: State | None,
 ) -> str | None:
     """Classify entities using explicit registry metadata."""
+
+    if eintrag.platform in DRUCKER:
+        return None
 
     domain = eintrag.entity_id.partition(".")[0]
     attribute = zustand.attributes if zustand is not None else {}
@@ -181,6 +189,25 @@ def _zustand(
         "status": "verfuegbar",
         "wert": zustand.state,
         "attribute": attribute,
+    }
+
+
+def _unterscheiden(
+    modell: dict[str, HausEntitaet], geraetenamen: dict[str, str]
+) -> dict[str, HausEntitaet]:
+    """Add the device name where a room shows the same name twice."""
+
+    anzahl = Counter(
+        (e.raum_id, e.name.casefold()) for e in modell.values()
+    )
+
+    return {
+        kennung: replace(e, name=f"{e.name} ({geraetenamen[kennung]})")
+        if anzahl[(e.raum_id, e.name.casefold())] > 1
+        and geraetenamen.get(kennung, e.name).casefold()
+        != e.name.casefold()
+        else e
+        for kennung, e in modell.items()
     }
 
 
@@ -334,6 +361,7 @@ class Haus:
         funktionen = set(daten["funktionen"])
 
         modell: dict[str, HausEntitaet] = {}
+        geraetenamen: dict[str, str] = {}
         raeume: dict[str, dict[str, Any]] = {}
         zuordnung: dict[str, str] = {}
 
@@ -424,7 +452,12 @@ class Haus:
                 name=name,
             )
 
-        self._modell = modell
+            if geraet is not None and (
+                geraetename := geraet.name_by_user or geraet.name
+            ):
+                geraetenamen[eintrag.entity_id] = geraetename
+
+        self._modell = _unterscheiden(modell, geraetenamen)
         self._raeume = raeume
 
         self._melden(None)

@@ -14,7 +14,7 @@ from .const import DOMAIN
 PANEL_PFAD = "mein-haus"
 PANEL_ELEMENT = "haus-macht-mit-panel"
 
-FRONTEND_VERSION = "1.1.0"
+FRONTEND_VERSION = "1.1.1"
 FRONTEND_DATEI = f"mein-haus-{FRONTEND_VERSION}.js"
 
 STATIK_PFAD = f"/{DOMAIN}/frontend"
