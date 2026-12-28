@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Any
@@ -201,7 +201,7 @@ def _unterscheiden(
         (e.raum_id, e.name.casefold()) for e in modell.values()
     )
 
-    return {
+    ergebnis = {
         kennung: replace(e, name=f"{e.name} ({geraetenamen[kennung]})")
         if anzahl[(e.raum_id, e.name.casefold())] > 1
         and geraetenamen.get(kennung, e.name).casefold()
@@ -209,6 +209,24 @@ def _unterscheiden(
         else e
         for kennung, e in modell.items()
     }
+
+    # Two devices of the same name are still alike, so number them.
+    gleiche = defaultdict(list)
+    for kennung in sorted(ergebnis):
+        e = ergebnis[kennung]
+        gleiche[(e.raum_id, e.name.casefold())].append(kennung)
+    belegt = set(gleiche)
+    for kennungen in gleiche.values():
+        nummer = 2
+        for kennung in kennungen[1:]:
+            e = ergebnis[kennung]
+            while (e.raum_id, f"{e.name} {nummer}".casefold()) in belegt:
+                nummer += 1
+            name = f"{e.name} {nummer}"
+            belegt.add((e.raum_id, name.casefold()))
+            ergebnis[kennung] = replace(e, name=name)
+
+    return ergebnis
 
 
 class Haus:
