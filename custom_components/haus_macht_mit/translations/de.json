@@ -3,9 +3,10 @@
   "config": {
     "step": {
       "user": {
-        "title": "Deinen Plan einlesen",
-        "description": "Wie möchtest du deinen Plan einlesen?",
+        "title": "Das Haus macht mit",
+        "description": "Wie möchtest du anfangen? Einen Plan aus dem Buch kannst du auch später einlesen.",
         "menu_options": {
+          "house": "Nur Haus-Ansicht einrichten",
           "code": "Zugangscode eingeben",
           "file": "Plan-Datei einlesen",
           "inventory": "Nur Geräteliste senden"
@@ -17,7 +18,9 @@
           "refresh": "Plan neu abholen",
           "assign": "Geräte neu zuordnen",
           "inventory": "Geräteliste senden",
-          "remove": "Angelegtes entfernen"
+          "remove": "Angelegtes entfernen",
+          "code": "Zugangscode eingeben",
+          "file": "Plan-Datei einlesen"
         }
       },
       "code": {
