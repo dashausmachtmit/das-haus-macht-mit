@@ -3,9 +3,10 @@
   "config": {
     "step": {
       "user": {
-        "title": "Import your plan",
-        "description": "Choose how you want to import your plan.",
+        "title": "Das Haus macht mit",
+        "description": "How do you want to start? You can add a plan from the book later.",
         "menu_options": {
+          "house": "Set up the house view only",
           "code": "Enter access code",
           "file": "Import plan file",
           "inventory": "Only send device list"
@@ -17,7 +18,9 @@
           "refresh": "Fetch your plan again",
           "assign": "Assign devices again",
           "inventory": "Send device list",
-          "remove": "Remove created items"
+          "remove": "Remove created items",
+          "code": "Enter access code",
+          "file": "Import plan file"
         }
       },
       "code": {

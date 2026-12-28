@@ -29,9 +29,8 @@ from .plan import PlanUngueltig, geraet_pruefen, json_lesen, plan_oeffnen
 
 
 def _datei_lesen(hass, kennung):
-    with process_uploaded_file(hass, kennung) as pfad:
-        with pfad.open("rb") as datei:
-            daten = datei.read(MAX_BYTES + 1)
+    with process_uploaded_file(hass, kennung) as pfad, pfad.open("rb") as datei:
+        daten = datei.read(MAX_BYTES + 1)
 
     return plan_oeffnen(json_lesen(daten))
 
@@ -220,8 +219,12 @@ class HausFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         return self.async_show_menu(
             step_id="user",
-            menu_options=["code", "file", "inventory"],
+            menu_options=["house", "code", "file", "inventory"],
         )
+
+    async def async_step_house(self, user_input=None):
+        """Set up the household view without a plan from the website."""
+        return self.async_create_entry(title=NAME, data={})
 
     async def async_step_reconfigure(self, user_input=None):
         self.eintrag = self._get_reconfigure_entry()
@@ -230,7 +233,11 @@ class HausFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         return self.async_show_menu(
             step_id="reconfigure",
-            menu_options=["refresh", "assign", "inventory", "remove"],
+            menu_options=(
+                ["refresh", "assign", "inventory", "remove"]
+                if "plan" in self.daten
+                else ["code", "file", "inventory"]
+            ),
         )
 
     async def async_step_refresh(self, user_input=None):

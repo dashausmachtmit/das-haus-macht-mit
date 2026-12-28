@@ -12,7 +12,10 @@
     "automation",
     "script",
     "websocket_api",
-    "file_upload"
+    "file_upload",
+    "http",
+    "frontend",
+    "panel_custom"
   ],
   "documentation": "https://github.com/dashausmachtmit/das-haus-macht-mit",
   "integration_type": "service",
@@ -20,5 +23,5 @@
   "issue_tracker": "https://github.com/dashausmachtmit/das-haus-macht-mit/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "1.0.1"
+  "version": "1.1.0"
 }
