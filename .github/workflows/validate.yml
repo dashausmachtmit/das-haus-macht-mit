@@ -22,3 +22,16 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: home-assistant/actions/hassfest@master
+  frontend:
+    name: 3D bundle matches its source
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/3d
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run check
