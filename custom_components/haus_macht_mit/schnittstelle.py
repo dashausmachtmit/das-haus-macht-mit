@@ -29,6 +29,7 @@ from .haus import Haus
 from .panel import FRONTEND_VERSION
 from .rechte import Rechte, darf_schalten, darf_speichern
 from .speicher import Speicher, SpeicherFehler, pruefen
+from .vorhaben import BEFEHLE
 
 ABO_INTERVALL = 0.2
 MAX_ABOS_PRO_VERBINDUNG = 4
@@ -707,5 +708,6 @@ def befehle_anmelden(hass: HomeAssistant) -> None:
         ws_abo,
         ws_aktion,
         ws_speichern,
+        *BEFEHLE,
     ):
         websocket_api.async_register_command(hass, befehl)

@@ -14,7 +14,7 @@ from homeassistant.helpers import selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.translation import async_get_translations
 
-from .anlegen import Fehler, ausfuehren, feld_id, instanzen
+from .anlegen import Fehler, feld_id, instanzen
 from .const import BASIS, DOMAIN, HTTP_TIMEOUT, MAX_BYTES, MAX_LISTE, NAME
 from .geraete import BEREICHE, geraeteliste, zaehlen
 from .krypto import (
@@ -26,6 +26,13 @@ from .krypto import (
     verschluesseln,
 )
 from .plan import PlanUngueltig, geraet_pruefen, json_lesen, plan_oeffnen
+
+# The access code opens the plan, so it is entered like a password.
+VERDECKT = selector.TextSelector(
+    selector.TextSelectorConfig(
+        type=selector.TextSelectorType.PASSWORD, autocomplete="off"
+    )
+)
 
 
 def _datei_lesen(hass, kennung):
@@ -183,23 +190,6 @@ def _auswahlfeld(feld, dienste):
     return selector.EntitySelector(selector.EntitySelectorConfig(**einstellungen))
 
 
-async def _bericht_text(hass, bericht, sprache):
-    texte = await async_get_translations(hass, sprache, "selector", {DOMAIN})
-
-    prefix = f"component.{DOMAIN}.selector.report.options."
-    teile = []
-
-    for name, werte in vars(bericht).items():
-        if not werte:
-            continue
-
-        titel = texte.get(prefix + name, name)
-        liste = "\n".join(f"* {_sicher(wert)}" for wert in werte)
-        teile.append(f"**{titel}**\n\n{liste}")
-
-    return "\n\n".join(teile) or texte.get(prefix + "empty", "✓")
-
-
 class HausFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Handle initial setup and reconfiguration."""
 
@@ -210,8 +200,6 @@ class HausFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self.eintrag = None
         self.gruppen = []
         self.position = 0
-        self.entfernen = False
-        self.vorschau = ""
 
     async def async_step_user(self, user_input=None):
         if self._async_current_entries():
@@ -229,12 +217,11 @@ class HausFlow(config_entries.ConfigFlow, domain=DOMAIN):
     async def async_step_reconfigure(self, user_input=None):
         self.eintrag = self._get_reconfigure_entry()
         self.daten = deepcopy(dict(self.eintrag.data))
-        self.entfernen = False
 
         return self.async_show_menu(
             step_id="reconfigure",
             menu_options=(
-                ["refresh", "assign", "inventory", "remove"]
+                ["refresh", "assign", "inventory"]
                 if "plan" in self.daten
                 else ["code", "file", "inventory"]
             ),
@@ -258,10 +245,6 @@ class HausFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     async def async_step_assign(self, user_input=None):
         return await self.async_step_projects()
-
-    async def async_step_remove(self, user_input=None):
-        self.entfernen = True
-        return await self._zusammenfassung()
 
     async def async_step_inventory(self, user_input=None):
         """Send names, IDs and rooms to the planner. Never states."""
@@ -306,7 +289,7 @@ class HausFlow(config_entries.ConfigFlow, domain=DOMAIN):
         felder = {}
 
         if not self.daten.get("kennung"):
-            felder[vol.Required("code")] = selector.TextSelector()
+            felder[vol.Required("code")] = VERDECKT
 
         felder[
             vol.Required(
@@ -361,7 +344,7 @@ class HausFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         return self.async_show_form(
             step_id="code",
-            data_schema=vol.Schema({vol.Required("code"): selector.TextSelector()}),
+            data_schema=vol.Schema({vol.Required("code"): VERDECKT}),
             errors=fehler,
         )
 
@@ -493,7 +476,7 @@ class HausFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     async def async_step_devices(self, user_input=None):
         if self.position >= len(self.gruppen):
-            return await self._zusammenfassung()
+            return await self._abschliessen()
 
         projekt, instanz, felder = self.gruppen[self.position]
         dienste = _dienste(self.hass)
@@ -563,77 +546,40 @@ class HausFlow(config_entries.ConfigFlow, domain=DOMAIN):
             errors=fehler,
         )
 
-    async def _zusammenfassung(self):
-        try:
-            _, bericht = await ausfuehren(
-                self.hass,
-                self.daten,
-                vorschau=True,
-                entfernen=self.entfernen,
-            )
-
-            self.vorschau = await _bericht_text(
-                self.hass,
-                bericht,
-                self.context.get("language") or self.hass.config.language,
-            )
-
-        except Fehler as err:
-            return self.async_abort(reason=str(err))
-
-        return await self.async_step_summary()
-
-    async def async_step_summary(self, user_input=None):
-        fehler = {}
-
-        if user_input is not None:
-            if user_input.get("backup") is not True:
-                fehler["base"] = "backup"
-            else:
-                try:
-                    bestand, bericht = await ausfuehren(
-                        self.hass,
-                        self.daten,
-                        entfernen=self.entfernen,
-                    )
-                    self.daten["bestand"] = bestand
-
-                except Fehler as err:
-                    fehler["base"] = str(err)
-
-                else:
-                    text = await _bericht_text(
-                        self.hass,
-                        bericht,
-                        self.context.get("language") or self.hass.config.language,
-                    )
-
-                    persistent_notification.async_create(
-                        self.hass,
-                        text,
-                        title=NAME,
-                        notification_id=DOMAIN,
-                    )
-
-                    if self.eintrag is not None:
-                        return self.async_update_reload_and_abort(
-                            self.eintrag,
-                            data=self.daten,
-                            title=self.daten["plan"]["name"],
-                            reason="reconfigure_successful",
-                        )
-
-                    return self.async_create_entry(
-                        title=self.daten["plan"]["name"],
-                        data=self.daten,
-                    )
-
-        return self.async_show_form(
-            step_id="summary",
-            data_schema=vol.Schema(
-                {vol.Required("backup", default=False): selector.BooleanSelector()}
-            ),
-            description_placeholders={"summary": self.vorschau},
-            errors=fehler,
-            last_step=True,
+    async def _abschliessen(self):
+        """Store the plan. The panel shows and makes the changes."""
+        texte = await async_get_translations(
+            self.hass,
+            self.context.get("language") or self.hass.config.language,
+            "selector",
+            {DOMAIN},
         )
+
+        persistent_notification.async_create(
+            self.hass,
+            texte.get(
+                f"component.{DOMAIN}.selector.next.options.review",
+                "[Mein Haus](/mein-haus/plan)",
+            ),
+            title=NAME,
+            notification_id=DOMAIN,
+        )
+
+        if self.eintrag is None:
+            return self.async_create_entry(
+                title=self.daten["plan"]["name"],
+                data=self.daten,
+            )
+
+        # The panel may have stored progress while this dialog was open.
+        self.daten["bestand"] = self.eintrag.data.get("bestand", {})
+        self.daten["begonnen"] = self.eintrag.data.get("begonnen", {})
+
+        # Nothing reads the plan before the panel asks for it, so the running
+        # house does not need to be interrupted by a reload.
+        self.hass.config_entries.async_update_entry(
+            self.eintrag,
+            data=self.daten,
+            title=self.daten["plan"]["name"],
+        )
+        return self.async_abort(reason="plan_ready")

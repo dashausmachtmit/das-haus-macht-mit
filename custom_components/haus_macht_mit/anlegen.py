@@ -1,39 +1,50 @@
-"""Create and reconcile helpers, automations and scripts."""
+"""Work out which helpers, automations and scripts a plan needs.
 
-import asyncio
+Nothing in here changes Home Assistant. The result is a list of steps which
+the panel shows in full. After the confirmation the panel carries them out
+with the connection of the signed in administrator, through the same API as
+the editors of Home Assistant. See vorhaben.py for the bookkeeping.
+"""
+
 import hashlib
-import inspect
 import json
-import logging
 import re
 from copy import deepcopy
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import yaml
 from homeassistant import config as ha_config
+from homeassistant.components.automation import automations_with_entity
 from homeassistant.components.automation.config import (
     async_validate_config_item as automation_pruefen,
 )
+from homeassistant.components.script import scripts_with_entity
 from homeassistant.components.script.config import (
     async_validate_config_item as skript_pruefen,
 )
-from homeassistant.components.websocket_api.connection import ActiveConnection
-from homeassistant.components.websocket_api.http import WebSocketAdapter
 from homeassistant.helpers import entity_registry as er
-from homeassistant.util.file import write_utf8_file_atomic
 from homeassistant.util.yaml import dump, load_yaml
 
-from .const import DOMAIN, HELFER, TAGE, WS_TIMEOUT
+from .const import HELFER, TAGE
 from .fuellen import fuelle
 from .plan import passt
-
-_LOGGER = logging.getLogger(__name__)
 
 DATEIEN = {
     "automation": ha_config.AUTOMATION_CONFIG_PATH,
     "script": ha_config.SCRIPT_CONFIG_PATH,
 }
+
+REIHENFOLGE = (
+    "id",
+    "alias",
+    "description",
+    "triggers",
+    "conditions",
+    "actions",
+    "sequence",
+)
 
 
 class Fehler(Exception):
@@ -46,15 +57,75 @@ class Offen(Exception):
 
 @dataclass
 class Bericht:
-    neu: list[str] = field(default_factory=list)
-    aus: list[str] = field(default_factory=list)
-    aktualisiert: list[str] = field(default_factory=list)
+    """What stays as it is or is left to the person."""
+
     vorhanden: list[str] = field(default_factory=list)
     offen: list[str] = field(default_factory=list)
     hand: list[str] = field(default_factory=list)
     zeitplan: list[str] = field(default_factory=list)
     geaendert: list[str] = field(default_factory=list)
-    entfernt: list[str] = field(default_factory=list)
+    gebraucht: list[str] = field(default_factory=list)
+
+
+@dataclass
+class Schritt:
+    """One change, small enough to be shown and carried out on its own."""
+
+    referenz: str
+    aktion: str
+    bereich: str
+    id: str | None
+    entity_id: str
+    name: str
+    gruppe: str = ""
+    daten: dict[str, Any] | None = None
+    vorher: dict[str, Any] | None = None
+    an: bool | None = None
+    von: str | None = None
+
+    def als_dict(self, nummer):
+        """Describe the step for the panel, with its content as YAML."""
+        return {
+            "nr": nummer,
+            "aktion": self.aktion,
+            "bereich": self.bereich,
+            "id": self.id,
+            "entity_id": self.entity_id,
+            "name": self.name,
+            "gruppe": self.gruppe,
+            "daten": self.daten,
+            "yaml": _yaml(self.daten),
+            "vorher": _yaml(self.vorher),
+            "vorher_daten": self.vorher,
+            "an": self.an,
+            "von": self.von,
+            "dienste": sorted(_dienste(self.daten)),
+        }
+
+
+def _yaml(wert):
+    """Write the content as YAML, in the order of the automation editor."""
+    if wert is None:
+        return None
+
+    oben = [name for name in REIHENFOLGE if name in wert]
+    return dump({name: wert[name] for name in dict.fromkeys((*oben, *wert))})
+
+
+def _dienste(wert):
+    """Collect every action which is called anywhere in the content."""
+    if isinstance(wert, dict):
+        gefunden = {
+            wert[name]
+            for name in ("action", "service")
+            if isinstance(wert.get(name), str)
+        }
+        return gefunden.union(*(_dienste(teil) for teil in wert.values()))
+
+    if isinstance(wert, list):
+        return set().union(*(_dienste(teil) for teil in wert))
+
+    return set()
 
 
 def _hash(wert):
@@ -180,7 +251,24 @@ def _einbindung_pruefen(ordner, bereiche):
         raise Fehler("include") from err
 
 
-def _lesen(ordner, bereiche):
+def _kommentare(text):
+    """Collect every comment, so that a new one is noticed."""
+    ende = 0
+    gefunden = []
+
+    for zeichen in yaml.scan(text, Loader=yaml.SafeLoader):
+        gefunden.append(text[ende : zeichen.start_mark.index])
+        ende = max(ende, zeichen.end_mark.index)
+
+        # A comment behind | or > belongs to the token itself.
+        if getattr(zeichen, "style", None) in ("|", ">"):
+            gefunden.append(text[zeichen.start_mark.index : ende].partition("\n")[0])
+
+    return [teil.strip() for teil in gefunden if "#" in teil]
+
+
+def lesen(ordner, bereiche):
+    """Read the files of the editors, never write them."""
     _einbindung_pruefen(ordner, bereiche)
     original = {}
     inhalt = {}
@@ -193,7 +281,8 @@ def _lesen(ordner, bereiche):
 
         original[bereich] = pfad.read_bytes()
 
-        # Avoid expanding includes or secrets during a rewrite.
+        # The editor of Home Assistant would lose includes, secrets and
+        # aliases when it saves the file.
         for ereignis in yaml.parse(original[bereich], Loader=yaml.SafeLoader):
             if getattr(ereignis, "tag", None) or isinstance(
                 ereignis, yaml.events.AliasEvent
@@ -225,35 +314,14 @@ def _lesen(ordner, bereiche):
 
         inhalt[bereich] = wert
 
-    return original, inhalt
+    return inhalt, {
+        DATEIEN[bereich]: gefunden
+        for bereich in sorted(bereiche)
+        if (gefunden := _kommentare(original[bereich].decode("utf-8")))
+    }
 
 
-def _schreiben(pfad, erwartet, inhalt, sichern):
-    if pfad.read_bytes() != erwartet:
-        raise Fehler("concurrent")
-
-    if sichern:
-        write_utf8_file_atomic(
-            str(pfad) + ".haus_macht_mit.bak",
-            erwartet.decode("utf-8"),
-        )
-
-    text = dump(inhalt)
-    write_utf8_file_atomic(str(pfad), text)
-    return text.encode("utf-8")
-
-
-def _zurueckschreiben(pfad, erwartet, original):
-    if pfad.read_bytes() != erwartet:
-        raise Fehler("concurrent")
-
-    write_utf8_file_atomic(
-        str(pfad),
-        original.decode("utf-8"),
-    )
-
-
-def _aktueller(inhalt, bereich, kennung):
+def aktueller(inhalt, bereich, kennung):
     if bereich == "script":
         return inhalt[bereich].get(kennung)
 
@@ -261,28 +329,6 @@ def _aktueller(inhalt, bereich, kennung):
         (wert for wert in inhalt[bereich] if str(wert.get("id", "")) == kennung),
         None,
     )
-
-
-def _setzen(inhalt, bereich, kennung, wert):
-    if bereich == "script":
-        if wert is None:
-            inhalt[bereich].pop(kennung, None)
-        else:
-            inhalt[bereich][kennung] = wert
-        return
-
-    liste = inhalt[bereich]
-
-    for index, eintrag in enumerate(liste):
-        if str(eintrag.get("id", "")) == kennung:
-            if wert is None:
-                liste.pop(index)
-            else:
-                liste[index] = wert
-            return
-
-    if wert is not None:
-        liste.append(wert)
 
 
 def _helfer_daten(helfer):
@@ -301,128 +347,20 @@ def _helfer_daten(helfer):
     return daten
 
 
-def _helfer_hash(wert):
-    return _hash({name: daten for name, daten in wert.items() if name != "id"})
+def _ohne_id(wert):
+    return {name: daten for name, daten in wert.items() if name != "id"}
 
 
-class HelferAPI:
-    """Isolate Home Assistant's internal WebSocket adapter."""
+def helfer_hash(wert):
+    return _hash(_ohne_id(wert))
 
-    def __init__(self, hass):
-        self.hass = hass
-        self.benutzer = None
 
-    async def aufruf(self, bereich, aktion, daten=None):
-        if self.benutzer is None:
-            benutzer = await self.hass.auth.async_get_users()
-            self.benutzer = next(
-                (
-                    person
-                    for person in benutzer
-                    if person.is_active
-                    and person.is_admin
-                    and not person.system_generated
-                ),
-                None,
-            )
-
-            if self.benutzer is None:
-                raise Fehler("admin")
-
-        befehl = f"{bereich}/{aktion}"
-        registriert = self.hass.data.get("websocket_api", {}).get(befehl)
-
-        if registriert is None:
-            raise Fehler("helper_missing")
-
-        handler, schema = registriert
-        antwort = asyncio.get_running_loop().create_future()
-
-        def empfangen(nachricht):
-            if antwort.done():
-                return
-
-            try:
-                if isinstance(nachricht, (str, bytes)):
-                    nachricht = json.loads(nachricht)
-
-                if (
-                    isinstance(nachricht, dict)
-                    and nachricht.get("id") == 1
-                    and nachricht.get("type") == "result"
-                ):
-                    antwort.set_result(nachricht)
-
-            except (TypeError, ValueError):
-                antwort.set_exception(Fehler("helper"))
-
-        verbindung = ActiveConnection(
-            WebSocketAdapter(_LOGGER, {"connid": DOMAIN}),
-            self.hass,
-            empfangen,
-            self.benutzer,
-            None,
-            None,
-        )
-
-        try:
-            async with asyncio.timeout(WS_TIMEOUT):
-                nachricht = schema(
-                    {
-                        **(daten or {}),
-                        "id": 1,
-                        "type": befehl,
-                    }
-                )
-
-                ergebnis = handler(self.hass, verbindung, nachricht)
-
-                if inspect.isawaitable(ergebnis):
-                    await ergebnis
-
-                wert = await antwort
-
-                if wert.get("success") is not True:
-                    raise Fehler("helper")
-
-                return wert.get("result")
-
-        except Fehler:
-            raise
-        except TimeoutError as err:
-            raise Fehler("helper_timeout") from err
-        except Exception as err:
-            raise Fehler("helper") from err
-
-    async def liste(self, bereich):
-        daten = await self.aufruf(bereich, "list")
-
-        if not isinstance(daten, list):
-            raise Fehler("helper")
-
-        return {wert["id"]: wert for wert in daten}
-
-    async def erstellen(self, bereich, daten):
-        wert = await self.aufruf(bereich, "create", daten)
-
-        if not isinstance(wert, dict) or not wert.get("id"):
-            raise Fehler("helper")
-
-        return wert
-
-    async def aendern(self, bereich, kennung, daten):
-        return await self.aufruf(
-            bereich,
-            "update",
-            {**daten, f"{bereich}_id": kennung},
-        )
-
-    async def loeschen(self, bereich, kennung):
-        await self.aufruf(
-            bereich,
-            "delete",
-            {f"{bereich}_id": kennung},
-        )
+def entitaet(register, bereich, kennung):
+    """Return the entity ID, also when the person has changed it."""
+    return (
+        register.async_get_entity_id(bereich, bereich, kennung)
+        or f"{bereich}.{kennung}"
+    )
 
 
 def _ersetzen(text, zuordnung):
@@ -499,51 +437,88 @@ def _fuellen(projekt, instanz, skript, werte, zuordnung):
     return wert
 
 
-def _rest_text(ordner, inhalt):
-    """Return what remains in the automation and script files."""
-    teile = []
+def _ist_angefangen(aktuell, anfang):
+    """Compare with what was about to be saved, also in its switched off form."""
+    if aktuell is None or aktuell.get("initial_state", False) is not False:
+        return False
 
-    for bereich, datei in DATEIEN.items():
-        if bereich in inhalt:
-            teile.append(json.dumps(inhalt[bereich], default=str))
-        elif (ordner / datei).is_file():
-            teile.append((ordner / datei).read_text(encoding="utf-8"))
-
-    return "\n".join(teile)
+    # A second attempt may have stopped before it replaced the first one.
+    return _ohne_start(aktuell) in (
+        anfang["daten"],
+        _ohne_start(anfang["ganz"] or {}),
+    )
 
 
-class Lauf:
-    """Apply one installation under a shared lock."""
+def _ohne_start(wert):
+    return {name: teil for name, teil in wert.items() if name != "initial_state"}
 
-    def __init__(self, hass, bestand):
+
+def braucht(text, kennung):
+    return re.search(r"(?<![a-z0-9_])" + re.escape(kennung) + r"(?![a-z0-9_])", text)
+
+
+class Planung:
+    """Compare a plan with what exists and list the steps in between."""
+
+    def __init__(self, hass, bestand, helfer, begonnen=None):
         self.hass = hass
         self.bestand = deepcopy(bestand)
-        self.api = HelferAPI(hass)
+        self.helfer = {
+            bereich: {eintrag["id"]: eintrag for eintrag in liste}
+            for bereich, liste in helfer.items()
+        }
+        # Saving had started, but the browser never reported it as done.
+        # {reference: {"aktion", "daten", "vorher": helpers there before}}
+        self.begonnen = begonnen or {}
         self.bericht = Bericht()
+        self.schritte = []
+        self.kommentare = {}
         self.ordner = Path(hass.config.config_dir)
         self.register = er.async_get(hass)
-        self.original = {}
-        self.geschrieben = {}
         self.inhalt = {}
-        self.neue_helfer = []
-        self.alte_helfer = []
-        self.geloeschte_helfer = []
-        self.neue_automationen = []
-        self.aenderungen = set()
         self.zuordnung = {}
-        self.listen = {}
-        self.entfernte_ids = []
-        self.neue_skripte = []
+        self.ziele = set()
 
-    async def _liste(self, bereich):
-        if bereich not in self.listen:
-            self.listen[bereich] = await self.api.liste(bereich)
-        return self.listen[bereich]
+    @property
+    def summe(self):
+        return _hash([[vars(s) for s in self.schritte], self.kommentare])
+
+    def _liste(self, bereich):
+        if bereich not in self.helfer:
+            raise Fehler("helper_missing")
+        return self.helfer[bereich]
 
     def _entitaet(self, bereich, kennung):
-        return (
-            self.register.async_get_entity_id(bereich, bereich, kennung)
-            or f"{bereich}.{kennung}"
+        return entitaet(self.register, bereich, kennung)
+
+    def _unterbrochen(self, referenz, aktion):
+        """Return a step of this kind which was never reported as done."""
+        anfang = self.begonnen.get(referenz)
+        return anfang if anfang and anfang["aktion"] == aktion else None
+
+    def _alt(self, referenz, aktuell):
+        """Return what is remembered, unless its removal was interrupted."""
+        if aktuell is None and self._unterbrochen(referenz, "entfernen"):
+            return None
+        return self.bestand.get(referenz)
+
+    def _schon_geaendert(self, referenz, aktuell):
+        """The change was saved, only the report is missing."""
+        anfang = self._unterbrochen(referenz, "aendern")
+
+        if not anfang or aktuell is None:
+            return False
+
+        # The state before counts too, if a second attempt stopped early.
+        if not referenz.startswith("helper:"):
+            return aktuell in (anfang["daten"], anfang["ganz"])
+
+        # The editor keeps what the plan does not mention, such as an icon.
+        # Anything else was changed by the person afterwards.
+        return _ohne_id(aktuell) in (
+            anfang["daten"],
+            anfang["ganz"],
+            {**anfang["ganz"], **anfang["daten"]},
         )
 
     def _existiert(self, kennung):
@@ -552,7 +527,7 @@ class Lauf:
             or self.register.async_get(kennung) is not None
         )
 
-    async def _helfer(self, helfer, vorschau):
+    def _helfer(self, helfer, gruppe):
         geplant = helfer["id"]
         typ = helfer["typ"]
         name = helfer["name"]
@@ -564,13 +539,13 @@ class Lauf:
 
         bereich = HELFER[typ]
         referenz = f"helper:{geplant}"
-        alt = self.bestand.get(referenz)
         daten = _helfer_daten(helfer)
+        liste = self._liste(bereich)
 
-        if alt:
-            liste = await self._liste(bereich)
-            aktuell = liste.get(alt["id"])
+        alt = self.bestand.get(referenz)
+        aktuell = liste.get(alt["id"]) if alt else None
 
+        if alt := self._alt(referenz, aktuell):
             if aktuell is None:
                 self.bericht.geaendert.append(geplant)
                 self.zuordnung[geplant] = None
@@ -579,114 +554,93 @@ class Lauf:
             echt = self._entitaet(bereich, alt["id"])
             self.zuordnung[geplant] = echt
 
-            if _helfer_hash(aktuell) != alt["hash"] or echt != alt["entity_id"]:
+            schon = self._schon_geaendert(referenz, aktuell)
+
+            if (helfer_hash(aktuell) != alt["hash"] and not schon) or echt not in (
+                alt["entity_id"],
+                geplant,
+            ):
                 self.bericht.geaendert.append(echt)
                 return
 
-            if alt["plan_hash"] == _hash(daten):
+            if alt["plan_hash"] == _hash(daten) and not schon:
                 self.bericht.vorhanden.append(echt)
                 return
 
-            self.bericht.aktualisiert.append(echt)
-
-            if not vorschau:
-                self.alte_helfer.append((bereich, deepcopy(aktuell)))
-                await self.api.aendern(bereich, alt["id"], daten)
-                aktuell = (await self.api.liste(bereich))[alt["id"]]
-                liste[alt["id"]] = aktuell
-
-                alt.update(
-                    hash=_helfer_hash(aktuell),
-                    plan_hash=_hash(daten),
+            self.schritte.append(
+                Schritt(
+                    referenz,
+                    "aendern",
+                    bereich,
+                    alt["id"],
+                    echt,
+                    name,
+                    gruppe,
+                    daten,
+                    _ohne_id(aktuell),
                 )
-
+            )
             return
 
+        self.zuordnung[geplant] = geplant
+        anfang = self._unterbrochen(referenz, "neu")
+
+        if anfang:
+            gleiche = [
+                kennung
+                for kennung, wert in liste.items()
+                if kennung not in anfang["vorher"]
+                and _ohne_id(wert) in (anfang["daten"], anfang["ganz"])
+            ]
+
+            # With two of them nobody knows which one was left behind.
+            if len(gleiche) == 1:
+                [kennung] = gleiche
+                self.schritte.append(
+                    Schritt(
+                        referenz,
+                        "uebernehmen",
+                        bereich,
+                        kennung,
+                        geplant,
+                        name,
+                        gruppe,
+                        daten,
+                        _ohne_id(liste[kennung]),
+                        von=self._entitaet(bereich, kennung),
+                    )
+                )
+                return
+
         if self._existiert(geplant):
-            self.zuordnung[geplant] = geplant
             self.bericht.vorhanden.append(geplant)
             return
 
-        if vorschau:
-            self.zuordnung[geplant] = geplant
-            self.bericht.neu.append(geplant)
-        else:
-            erstellt = await self.api.erstellen(bereich, daten)
-            kennung = erstellt["id"]
-            self.neue_helfer.append((bereich, kennung))
-            echt = self._entitaet(bereich, kennung)
-
-            self.zuordnung[geplant] = echt
-            self.bericht.neu.append(echt)
-
-            aktuell = (await self.api.liste(bereich))[kennung]
-
-            if bereich in self.listen:
-                self.listen[bereich][kennung] = aktuell
-
-            self.bestand[referenz] = {
-                "bereich": bereich,
-                "id": kennung,
-                "entity_id": echt,
-                "hash": _helfer_hash(aktuell),
-                "plan_hash": _hash(daten),
-            }
+        self.schritte.append(
+            Schritt(referenz, "neu", bereich, None, geplant, name, gruppe, daten)
+        )
 
         if bereich == "schedule":
-            self.bericht.zeitplan.append(self.zuordnung[geplant])
+            self.bericht.zeitplan.append(name)
 
-    async def _dateien_lesen(self, bereiche):
+    async def lesen(self, bereiche):
         if bereiche:
-            self.original, self.inhalt = await self.hass.async_add_executor_job(
-                _lesen, self.ordner, bereiche
+            self.inhalt, self.kommentare = await self.hass.async_add_executor_job(
+                lesen, self.ordner, bereiche
             )
-
-    async def _datei_schreiben(self, bereich):
-        pfad = self.ordner / DATEIEN[bereich]
-        erwartet = self.geschrieben.get(bereich, self.original[bereich])
-
-        self.geschrieben[bereich] = await self.hass.async_add_executor_job(
-            _schreiben,
-            pfad,
-            erwartet,
-            self.inhalt[bereich],
-            bereich not in self.geschrieben,
-        )
-
-    async def _reload(self, bereich, kennung=None):
-        await self.hass.services.async_call(
-            bereich,
-            "reload",
-            {"id": kennung} if kennung is not None else {},
-            blocking=True,
-        )
 
     async def _pruefen(self, bereich, kennung, wert):
         pruefer = automation_pruefen if bereich == "automation" else skript_pruefen
 
         try:
             ergebnis = await pruefer(self.hass, kennung, deepcopy(wert))
-
-            if ergebnis is None:
-                raise Fehler("validation")
-
         except Exception as err:
             raise Fehler("validation") from err
 
-    def _aus_pruefen(self, kennung):
-        entitaet = self.register.async_get_entity_id(
-            "automation", "automation", kennung
-        )
+        if ergebnis is None:
+            raise Fehler("validation")
 
-        if entitaet is None:
-            raise Fehler("not_off")
-
-        zustand = self.hass.states.get(entitaet)
-
-        if zustand is None or zustand.state != "off":
-            raise Fehler("not_off")
-
-    async def _skript(self, projekt, instanz, skript, werte, vorschau):
+    async def _skript(self, projekt, instanz, skript, werte, gruppe):
         name = skript["name"]
 
         if skript["art"] == "ESPHome":
@@ -702,17 +656,29 @@ class Lauf:
         )
 
         referenz = f"{bereich}:{kennung}"
-        alt = self.bestand.get(referenz)
-        aktuell = _aktueller(self.inhalt, bereich, kennung)
 
-        if alt and (aktuell is None or _hash(aktuell) != alt["hash"]):
+        if referenz in self.ziele:
+            raise Fehler("doppelt")
+
+        self.ziele.add(referenz)
+        aktuell = aktueller(self.inhalt, bereich, kennung)
+        alt = self._alt(referenz, aktuell)
+        schon = self._schon_geaendert(referenz, aktuell)
+        anfang = self._unterbrochen(referenz, "neu") if alt is None else None
+        angefangen = anfang is not None and _ist_angefangen(aktuell, anfang)
+
+        if alt and (aktuell is None or (_hash(aktuell) != alt["hash"] and not schon)):
             self.bericht.geaendert.append(name)
             return
 
-        if not alt and (
-            aktuell is not None
-            or self.register.async_get_entity_id(bereich, bereich, kennung)
-            or (bereich == "script" and self._existiert(f"script.{kennung}"))
+        if (
+            not alt
+            and not angefangen
+            and (
+                aktuell is not None
+                or self.register.async_get_entity_id(bereich, bereich, kennung)
+                or (bereich == "script" and self._existiert(f"script.{kennung}"))
+            )
         ):
             self.bericht.geaendert.append(name)
             return
@@ -745,269 +711,169 @@ class Lauf:
             self.bericht.offen.append(name)
             return
 
-        if alt and _hash(wert) == alt["hash"]:
+        if aktuell == wert and not angefangen and not schon:
             self.bericht.vorhanden.append(name)
             return
 
         await self._pruefen(bereich, kennung, wert)
 
-        if alt:
-            self.bericht.aktualisiert.append(name)
-        elif bereich == "automation":
-            self.bericht.aus.append(name)
-        else:
-            self.bericht.neu.append(name)
+        echt = self._entitaet(bereich, kennung)
+        zustand = self.hass.states.get(echt)
 
-        if vorschau:
-            return
-
-        self.bestand[referenz] = {
-            "bereich": bereich,
-            "id": kennung,
-            "hash": _hash(wert),
-            "name": name,
-        }
-
-        if not alt and bereich == "automation":
-            self.neue_automationen.append(kennung)
-            wert = {**wert, "initial_state": False}
-            await self._pruefen(bereich, kennung, wert)
-
-        if not alt and bereich == "script":
-            self.neue_skripte.append(kennung)
-
-        _setzen(self.inhalt, bereich, kennung, wert)
-        self.aenderungen.add((bereich, kennung))
-
-    async def _speichern(self):
-        if any(b == "script" for b, _ in self.aenderungen):
-            await self._datei_schreiben("script")
-            await self._reload("script")
-
-        automationen = sorted(
-            kennung for bereich, kennung in self.aenderungen if bereich == "automation"
+        self.schritte.append(
+            Schritt(
+                referenz,
+                "uebernehmen"
+                if angefangen
+                else "neu"
+                if aktuell is None
+                else "aendern",
+                bereich,
+                kennung,
+                echt,
+                name,
+                gruppe,
+                wert,
+                aktuell,
+                {"on": True, "off": False}.get(zustand.state)
+                if bereich == "automation" and aktuell is not None and zustand
+                else None,
+            )
         )
 
-        if not automationen:
-            return
+    async def installieren(self, plan, auswahl, werte):
+        gruppen = [
+            (
+                projekt,
+                instanz,
+                ", ".join(filter(None, (projekt["titel"], instanz["name"]))),
+            )
+            for projekt, instanz in instanzen(plan, auswahl)
+        ]
 
-        await self._datei_schreiben("automation")
-
-        for kennung in automationen:
-            await self._reload("automation", kennung)
-
-            if kennung in self.neue_automationen:
-                self._aus_pruefen(kennung)
-
-        if self.neue_automationen:
-            for kennung in self.neue_automationen:
-                wert = _aktueller(self.inhalt, "automation", kennung)
-                wert.pop("initial_state", None)
-
-            await self._datei_schreiben("automation")
-
-            for kennung in self.neue_automationen:
-                await self._reload("automation", kennung)
-                self._aus_pruefen(kennung)
-
-    async def installieren(self, plan, auswahl, werte, vorschau):
-        gruppen = list(instanzen(plan, auswahl))
-
-        bereiche = {
-            "automation" if skript["art"] == "Automation" else "script"
-            for _, instanz in gruppen
-            for skript in instanz["skripte"]
-            if skript["art"] != "ESPHome"
-        }
-
-        await self._dateien_lesen(bereiche)
+        await self.lesen(
+            {
+                "automation" if skript["art"] == "Automation" else "script"
+                for _, instanz, _ in gruppen
+                for skript in instanz["skripte"]
+                if skript["art"] != "ESPHome"
+            }
+        )
 
         bearbeitet = set()
 
-        for _, instanz in gruppen:
+        for _, instanz, gruppe in gruppen:
             for helfer in instanz["helfer"]:
                 if helfer["id"] not in bearbeitet:
                     bearbeitet.add(helfer["id"])
-                    await self._helfer(helfer, vorschau)
+                    self._helfer(helfer, gruppe)
 
-        for projekt, instanz in gruppen:
+        for projekt, instanz, gruppe in gruppen:
             for skript in instanz["skripte"]:
-                await self._skript(projekt, instanz, skript, werte, vorschau)
+                await self._skript(projekt, instanz, skript, werte, gruppe)
 
-        if not vorschau:
-            await self._speichern()
+        # Helpers before the scripts using them, scripts before automations.
+        self.schritte.sort(
+            key=lambda schritt: {"script": 1, "automation": 2}.get(schritt.bereich, 0)
+        )
 
-    async def entfernen(self, vorschau):
-        bereiche = {
-            wert["bereich"]
-            for wert in self.bestand.values()
-            if wert["bereich"] in DATEIEN
-        }
+    async def entfernen(self):
+        """List what can go. Changed things stay, and so does what they need."""
+        await self.lesen(
+            {
+                wert["bereich"]
+                for wert in self.bestand.values()
+                if wert["bereich"] in DATEIEN
+            }
+        )
 
-        await self._dateien_lesen(bereiche)
-        helfer = []
-        rest = None
+        weg = {}
 
-        # Files first, so that helpers still used by a kept automation remain.
         for referenz, alt in sorted(
             self.bestand.items(),
-            key=lambda paar: paar[1]["bereich"] not in DATEIEN,
+            key=lambda paar: {"automation": 0, "script": 1}.get(paar[1]["bereich"], 2),
         ):
             bereich = alt["bereich"]
             kennung = alt["id"]
             name = alt.get("name", alt.get("entity_id", kennung))
+            echt = self._entitaet(bereich, kennung)
+            vorher = None
 
             if bereich in DATEIEN:
-                aktuell = _aktueller(self.inhalt, bereich, kennung)
+                aktuell = aktueller(self.inhalt, bereich, kennung)
 
-                if aktuell is None or _hash(aktuell) != alt["hash"]:
-                    self.bericht.geaendert.append(name)
-                    continue
-
-                _setzen(self.inhalt, bereich, kennung, None)
-                self.aenderungen.add((bereich, kennung))
-                self.entfernte_ids.append((bereich, kennung))
+                if aktuell is not None and (
+                    _hash(aktuell) == alt["hash"]
+                    or self._schon_geaendert(referenz, aktuell)
+                ):
+                    vorher = aktuell
 
             else:
-                aktuell = (await self._liste(bereich)).get(kennung)
+                aktuell = self._liste(bereich).get(kennung)
 
                 if (
-                    aktuell is None
-                    or _helfer_hash(aktuell) != alt["hash"]
-                    or self._entitaet(bereich, kennung) != alt["entity_id"]
-                ):
-                    self.bericht.geaendert.append(name)
-                    continue
-
-                if rest is None:
-                    rest = await self.hass.async_add_executor_job(
-                        _rest_text, self.ordner, self.inhalt
+                    aktuell is not None
+                    and (
+                        helfer_hash(aktuell) == alt["hash"]
+                        or self._schon_geaendert(referenz, aktuell)
                     )
-
-                if re.search(
-                    r"(?<![a-z0-9_.])" + re.escape(alt["entity_id"]) + r"(?![a-z0-9_])",
-                    rest,
+                    and echt in (alt["entity_id"], referenz.removeprefix("helper:"))
                 ):
-                    self.bericht.geaendert.append(name)
-                    continue
+                    name = aktuell.get("name", name)
+                    vorher = _ohne_id(aktuell)
 
-                helfer.append((bereich, kennung, aktuell))
+            if self._alt(referenz, aktuell) is None:
+                continue
 
-            self.bericht.entfernt.append(name)
-            del self.bestand[referenz]
+            if vorher is None:
+                self.bericht.geaendert.append(name)
+                continue
 
-        if vorschau:
-            return
+            weg[referenz] = Schritt(
+                referenz, "entfernen", bereich, kennung, echt, name, vorher=vorher
+            )
 
-        await self._speichern()
+        # Keeping one thing may mean keeping what it uses, so look again.
+        while noetig := await self.noch_gebraucht(weg):
+            for referenz in noetig:
+                self.bericht.gebraucht.append(weg.pop(referenz).name)
 
-        for bereich, kennung, aktuell in helfer:
-            await self.api.loeschen(bereich, kennung)
-            self.geloeschte_helfer.append((bereich, aktuell))
+        self.schritte = list(weg.values())
 
-        for bereich, kennung in self.entfernte_ids:
-            entitaet = self.register.async_get_entity_id(bereich, bereich, kennung)
+    async def noch_gebraucht(self, weg):
+        """Find what is used by something that stays."""
+        rest = deepcopy(self.inhalt)
 
-            if entitaet:
-                self.register.async_remove(entitaet)
+        for schritt in weg.values():
+            if schritt.bereich == "script":
+                del rest["script"][schritt.id]
+            elif schritt.bereich == "automation":
+                rest["automation"].remove(schritt.vorher)
 
-    async def rollback(self):
-        fehler = False
+        text = await self.hass.async_add_executor_job(_rest_text, self.ordner, rest)
+        gehen = {schritt.entity_id for schritt in weg.values()}
 
-        for bereich, aktuell in reversed(self.geloeschte_helfer):
-            try:
-                daten = {name: wert for name, wert in aktuell.items() if name != "id"}
-                neu = await self.api.erstellen(bereich, daten)
-
-                if neu["id"] != aktuell["id"]:
-                    fehler = True
-
-            except Exception:
-                fehler = True
-
-        for bereich, aktuell in reversed(self.alte_helfer):
-            try:
-                await self.api.aendern(
-                    bereich,
-                    aktuell["id"],
-                    {name: wert for name, wert in aktuell.items() if name != "id"},
-                )
-            except Exception:
-                fehler = True
-
-        for bereich, erwartet in self.geschrieben.items():
-            try:
-                await self.hass.async_add_executor_job(
-                    _zurueckschreiben,
-                    self.ordner / DATEIEN[bereich],
-                    erwartet,
-                    self.original[bereich],
-                )
-            except Exception:
-                fehler = True
-
-        for bereich in self.geschrieben:
-            try:
-                await self._reload(bereich)
-            except Exception:
-                fehler = True
-
-        for bereich, kennungen in (
-            ("automation", self.neue_automationen),
-            ("script", self.neue_skripte),
-        ):
-            for kennung in kennungen:
-                try:
-                    entitaet = self.register.async_get_entity_id(
-                        bereich, bereich, kennung
-                    )
-
-                    if entitaet:
-                        self.register.async_remove(entitaet)
-
-                except Exception:
-                    fehler = True
-
-        for bereich, kennung in reversed(self.neue_helfer):
-            try:
-                await self.api.loeschen(bereich, kennung)
-            except Exception:
-                fehler = True
-
-        if fehler:
-            raise Fehler("rollback")
+        return [
+            referenz
+            for referenz, schritt in weg.items()
+            if braucht(text, schritt.entity_id)
+            # Automations and scripts from other files, as Home Assistant sees them
+            or {
+                *automations_with_entity(self.hass, schritt.entity_id),
+                *scripts_with_entity(self.hass, schritt.entity_id),
+            }
+            - gehen
+        ]
 
 
-async def ausfuehren(
-    hass,
-    daten,
-    *,
-    vorschau=False,
-    entfernen=False,
-):
-    sperre = hass.data.setdefault(DOMAIN, {}).setdefault("lock", asyncio.Lock())
+def _rest_text(ordner, inhalt):
+    """Return what remains in the automation and script files."""
+    teile = []
 
-    async with sperre:
-        lauf = Lauf(hass, daten.get("bestand", {}))
+    for bereich, datei in DATEIEN.items():
+        if bereich in inhalt:
+            teile.append(json.dumps(inhalt[bereich], default=str))
+        elif (ordner / datei).is_file():
+            teile.append((ordner / datei).read_text(encoding="utf-8"))
 
-        try:
-            if entfernen:
-                await lauf.entfernen(vorschau)
-            else:
-                await lauf.installieren(
-                    daten["plan"],
-                    daten["auswahl"],
-                    daten["werte"],
-                    vorschau,
-                )
-
-            return lauf.bestand, lauf.bericht
-
-        except (Exception, asyncio.CancelledError) as err:
-            if not vorschau:
-                await asyncio.shield(lauf.rollback())
-
-            if isinstance(err, (Fehler, asyncio.CancelledError)):
-                raise
-
-            raise Fehler("install") from err
+    return "\n".join(teile)

@@ -133,6 +133,7 @@ async def async_unload_entry(
 
     laufzeit.vor_ende.clear()
     daten.pop("laufzeit", None)
+    daten.pop("lauf", None)
 
     laufzeit.schnittstelle.beenden()
     laufzeit.haus.beenden()
