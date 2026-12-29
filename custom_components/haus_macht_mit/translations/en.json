@@ -18,10 +18,10 @@
           "refresh": "Fetch your plan again",
           "assign": "Assign devices again",
           "inventory": "Send device list",
-          "remove": "Remove created items",
           "code": "Enter access code",
           "file": "Import plan file"
-        }
+        },
+        "description": "To remove what was created, open “Mein Haus”, then “Einrichten” and “Automationen”."
       },
       "code": {
         "title": "Enter access code",
@@ -48,16 +48,6 @@
         "title": "Assign devices",
         "description": "**{project}**\n\n{instance}\n\nYou can leave fields empty. Items that need missing devices will remain open.\n\n{hints}"
       },
-      "summary": {
-        "title": "Review changes",
-        "description": "{summary}\n\nNew automations start switched off. Review their actions before switching them on. Only import plans you trust. Existing items that you changed will be kept.",
-        "data": {
-          "backup": "I have a backup"
-        },
-        "data_description": {
-          "backup": "Create a current Home Assistant backup before continuing."
-        }
-      },
       "inventory": {
         "title": "Send device list",
         "description": "The planner then offers your own devices to choose from. Names, entity IDs, rooms and models are sent, never states or readings. Names can include the names of people, so check what you select. The list is encrypted here and can only be read with your code. It is deleted once you have imported it, after seven days at the latest.",
@@ -81,27 +71,11 @@
       "invalid_plan": "The plan is invalid or unsupported.",
       "select_projects": "Choose at least one project.",
       "invalid_device": "Choose a valid device or notification action.",
-      "backup": "Confirm that you have a backup.",
-      "automation_include": "Include automations.yaml using automation: !include automations.yaml in configuration.yaml.",
-      "script_include": "Include scripts.yaml using script: !include scripts.yaml in configuration.yaml.",
-      "include": "The main configuration could not be checked.",
-      "files": "The YAML files cannot be safely edited. Check their structure and permissions.",
-      "concurrent": "A configuration file changed during the operation. Check your files.",
-      "admin": "No active administrator was found.",
-      "helper_missing": "A required helper integration is unavailable. Enable it first.",
-      "helper": "Home Assistant rejected a helper operation.",
-      "helper_timeout": "The helper operation timed out. Check your helpers.",
-      "yaml": "A YAML template is invalid or uses unsupported features.",
-      "validation": "Home Assistant rejected an automation or script.",
-      "not_off": "A new automation could not be confirmed as switched off.",
-      "install": "The changes failed. Previous changes were rolled back.",
-      "rollback": "Some changes could not be rolled back. Check your files and helpers.",
       "select_areas": "Choose at least one kind of device.",
       "list_too_large": "The device list is too large. Choose fewer kinds of devices."
     },
     "abort": {
       "single_instance_allowed": "This integration is already configured.",
-      "reconfigure_successful": "Your changes have been saved.",
       "unknown_code": "This access code is unknown.",
       "no_plan": "No plan is available yet.",
       "rate_limit": "Too many attempts. Try again later.",
@@ -109,19 +83,12 @@
       "too_large": "The plan exceeds 5 MB.",
       "decrypt": "The plan could not be decrypted.",
       "invalid_plan": "The plan is invalid or unsupported.",
-      "automation_include": "Include automations.yaml using automation: !include automations.yaml in configuration.yaml.",
-      "script_include": "Include scripts.yaml using script: !include scripts.yaml in configuration.yaml.",
-      "include": "The main configuration could not be checked.",
-      "files": "The YAML files cannot be safely edited.",
-      "admin": "No active administrator was found.",
-      "helper_missing": "A required helper integration is unavailable.",
-      "helper": "Home Assistant rejected a helper operation.",
-      "helper_timeout": "The helper operation timed out.",
-      "yaml": "A YAML template is invalid or unsupported.",
-      "validation": "Home Assistant rejected an automation or script.",
-      "install": "Your plan could not be prepared.",
       "no_devices": "No suitable devices were found.",
-      "inventory_sent": "{devices} devices in {rooms} rooms are ready. Open the planner on the website, go to devices and select \"Import\"."
+      "inventory_sent": "{devices} devices in {rooms} rooms are ready. Open the planner on the website, go to devices and select \"Import\".",
+      "plan_ready": "Your plan is loaded. Nothing has been changed yet. Open “Mein Haus”, then “Einrichten” and “Automationen” to review and create everything."
+    },
+    "create_entry": {
+      "default": "Open “Mein Haus” in the sidebar. If you loaded a plan, review and create it there under “Einrichten”, “Automationen”."
     }
   },
   "selector": {
@@ -142,18 +109,9 @@
         "handys": "Phones for notifications"
       }
     },
-    "report": {
+    "next": {
       "options": {
-        "neu": "New helpers and scripts",
-        "aus": "New automations, switched off",
-        "aktualisiert": "Updated items",
-        "vorhanden": "Existing items",
-        "offen": "Missing assignments",
-        "hand": "Set up manually",
-        "zeitplan": "Empty schedules. Add your times",
-        "geaendert": "Changed or occupied items. Kept",
-        "entfernt": "Items to remove or removed",
-        "empty": "No changes are needed."
+        "review": "Your plan is loaded. Nothing has been changed yet.\n\nOpen [Mein Haus](/mein-haus/plan). It shows every automation and script in full before you create them."
       }
     }
   }
