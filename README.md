@@ -35,10 +35,9 @@ Stehen Kommentare in deiner automations.yaml oder scripts.yaml, entfernt Home As
 
 ## Installieren
 
-1. In Home Assistant **Einstellungen > Marketplace** öffnen. Bis Version 2026.10 heißt dieser Bereich HACS.
-2. **Über Link hinzufügen** wählen und `https://github.com/dashausmachtmit/das-haus-macht-mit` eintragen. Für diesen Schritt fragt Home Assistant nach einem GitHub-Konto.
-3. **Das Haus macht mit** installieren und Home Assistant neu starten.
-4. **Einstellungen > Geräte & Dienste > Integration hinzufügen** öffnen und **Das Haus macht mit** auswählen.
+1. In Home Assistant **Einstellungen > Marketplace** öffnen und nach **Das Haus macht mit** suchen. Bis Version 2026.10 suchst du in HACS.
+2. **Das Haus macht mit** installieren und Home Assistant neu starten.
+3. **Einstellungen > Geräte & Dienste > Integration hinzufügen** öffnen und **Das Haus macht mit** auswählen.
 
 Leg vorher eine Sicherung deines Home Assistant an.
 
@@ -63,6 +62,8 @@ Dies ist ein unabhängiges Projekt. Es gehört nicht zu Home Assistant oder zur 
 Adds a sidebar view of your home for the whole family: a 3D house, all rooms, and separate views for adults, children and wall tablets. It is built from your areas and works without an account. It also imports your plan from [dashausmachtmit.de](https://dashausmachtmit.de), the companion site of the German book *Das Haus macht mit*, and shows every helper, script and automation in full before anything is created. After you confirm, the panel creates them with your own administrator session through the same API as the Home Assistant editors. The integration itself never writes to automations.yaml or scripts.yaml. New automations start switched off. It can also send a list of your devices to the planner.
 
 Plans and device lists are encrypted end to end with a key derived from your access code. The list holds names, entity IDs, areas and models, never states or readings. Templates are only accepted with a valid signature. No AI, no analytics.
+
+To install, open **Settings > Marketplace** (HACS up to version 2026.10), search for **Das Haus macht mit**, install it and restart Home Assistant. Then add it under **Settings > Devices & services**.
 
 Requires Home Assistant 2026.10.4 or newer. Importing a plan needs an access code. The website and the sidebar view are in German, the setup is available in German and English. Further modules are sold as a separate package. This integration is complete without them and contains no locked parts. Independent project, not affiliated with Home Assistant or the Open Home Foundation.
 
