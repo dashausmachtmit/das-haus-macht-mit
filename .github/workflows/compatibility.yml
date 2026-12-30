@@ -32,27 +32,31 @@ jobs:
         with:
           python-version: "3.14"
           activate-environment: true
-      - name: Home Assistant 2026.10.4, the oldest supported version
+      - name: Oldest supported version
         if: matrix.version == 'oldest'
         run: |
-          uv pip install homeassistant==2026.10.4 pytest-homeassistant-custom-component==0.13.375
+          uv pip install homeassistant==2026.10.4
+          echo "TESTS=pytest-homeassistant-custom-component==0.13.375" >> "$GITHUB_ENV"
           echo "PYTHONPATH=tests/before_2026_12" >> "$GITHUB_ENV"
       - name: Latest release
         if: matrix.version == 'stable'
-        run: uv pip install pytest-homeassistant
+        run: uv pip install homeassistant
       - name: Latest beta, or the release if there is no newer beta
         if: matrix.version == 'beta'
-        run: uv pip install "homeassistant>=2026.12.0b0" "pytest-homeassistant>=2026.12.0b0"
+        run: uv pip install "homeassistant>=2026.12.0b0"
       - name: Development version
         if: matrix.version == 'dev'
         run: |
           git clone --quiet --depth 1 https://github.com/home-assistant/core.git "$RUNNER_TEMP/core"
-          uv pip install "$RUNNER_TEMP/core" "$RUNNER_TEMP/core/packages/pytest-homeassistant"
-      - name: Frontend and other parts that belong to this version
+          uv pip install "$RUNNER_TEMP/core"
+          echo "TESTS=$RUNNER_TEMP/core $RUNNER_TEMP/core/packages/pytest-homeassistant" >> "$GITHUB_ENV"
+      - name: Test tools, frontend and other parts that belong to this version
         run: |
+          version=$(python -c "from homeassistant.const import __version__; print(__version__)")
+          limits=$(python -c "import homeassistant; print(homeassistant.__path__[0])")/package_constraints.txt
+          echo "Home Assistant $version"
           python tests/requirements_of.py automation script websocket_api file_upload http frontend panel_custom tts > "$RUNNER_TEMP/parts.txt"
-          uv pip install -r "$RUNNER_TEMP/parts.txt"
-          python -c "from homeassistant.const import __version__; print('Home Assistant', __version__)"
+          uv pip install ${TESTS:-homeassistant==$version pytest-homeassistant==$version} -r "$RUNNER_TEMP/parts.txt" -c "$limits"
       - run: python -m pytest -q --tb=short
 
   browser:
